@@ -157,6 +157,67 @@ func TestUninstrumentLDPreload_WithActiveBuggyPreload(t *testing.T) {
 		"launcher entry must be removed from ld.so.preload even when the library is buggy")
 }
 
+// TestInstrumentLDPreloadService_TmpfsSymlink verifies that the systemd entry
+// point references the launcher through the tmpfs symlink: it creates the
+// symlink pointing at the persistent payload and writes the tmpfs path (not the
+// persistent path) to ld.so.preload.
+func TestInstrumentLDPreloadService_TmpfsSymlink(t *testing.T) {
+	tmpDir := t.TempDir()
+	injectDir := filepath.Join(tmpDir, "inject")
+	require.NoError(t, os.MkdirAll(injectDir, 0755))
+
+	launcherPath := filepath.Join(injectDir, "launcher.preload.so")
+	require.NoError(t, buildHarmlessSO(t, tmpDir, launcherPath))
+
+	preloadFile := filepath.Join(tmpDir, "ld.so.preload")
+	tmpfsDir := filepath.Join(tmpDir, "run-link")
+
+	a := newInstallerWithPaths(tmpDir, preloadFile)
+	a.tmpfsInjectDir = tmpfsDir
+
+	require.NoError(t, a.InstrumentLDPreloadService(context.TODO()))
+
+	// The symlink resolves to the persistent payload (so AppArmor and the
+	// launcher's sibling resolution keep working through /opt).
+	resolved, err := os.Readlink(tmpfsDir)
+	require.NoError(t, err)
+	assert.Equal(t, injectDir, resolved)
+
+	content, err := os.ReadFile(preloadFile)
+	require.NoError(t, err)
+	assert.Contains(t, string(content), filepath.Join(tmpfsDir, "launcher.preload.so"))
+	assert.NotContains(t, string(content), launcherPath,
+		"ld.so.preload must reference the tmpfs path, not the persistent path")
+}
+
+// TestInstrumentLDPreloadService_BrokenDoesNotLink verifies that a broken
+// launcher is never reachable through the symlink: verification happens before
+// the symlink is created, so on failure neither the symlink nor the
+// ld.so.preload entry is written.
+func TestInstrumentLDPreloadService_BrokenDoesNotLink(t *testing.T) {
+	tmpDir := t.TempDir()
+	injectDir := filepath.Join(tmpDir, "inject")
+	require.NoError(t, os.MkdirAll(injectDir, 0755))
+
+	launcherPath := filepath.Join(injectDir, "launcher.preload.so")
+	so := crasherSO(t, tmpDir)
+	require.NoError(t, os.Rename(so, launcherPath))
+
+	preloadFile := filepath.Join(tmpDir, "ld.so.preload")
+	tmpfsDir := filepath.Join(tmpDir, "run-link")
+
+	a := newInstallerWithPaths(tmpDir, preloadFile)
+	a.tmpfsInjectDir = tmpfsDir
+
+	err := a.InstrumentLDPreloadService(context.TODO())
+	assert.Error(t, err)
+
+	_, statErr := os.Lstat(tmpfsDir)
+	assert.True(t, os.IsNotExist(statErr), "symlink must not be created when the launcher is buggy")
+	_, statErr = os.Stat(preloadFile)
+	assert.True(t, os.IsNotExist(statErr), "ld.so.preload must not be created when the launcher is buggy")
+}
+
 // buildHarmlessSO compiles a shared library that does nothing on load.
 // Returns an error if gcc is not available (caller should skip the test).
 func buildHarmlessSO(t *testing.T, dir, dst string) error {
