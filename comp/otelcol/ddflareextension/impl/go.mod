@@ -44,7 +44,6 @@ require (
 	go.opentelemetry.io/collector/receiver/otlpreceiver v0.154.0
 	go.uber.org/zap v1.28.0
 	go.yaml.in/yaml/v2 v2.4.4
-	go.yaml.in/yaml/v3 v3.0.4
 )
 
 require github.com/puzpuzpuz/xsync/v4 v4.5.0 // indirect
@@ -118,6 +117,7 @@ require (
 	github.com/vultr/govultr/v3 v3.31.2 // indirect
 	github.com/zeebo/xxh3 v1.1.0 // indirect
 	go.uber.org/mock v0.6.0 // indirect
+	go.yaml.in/yaml/v3 v3.0.4 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.4 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
